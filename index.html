@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mars Hopper: Physics Platformer - Improved Collisions by Elon Musk</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #8B4513; } /* Martian rust hue */
+        canvas { display: block; margin: 0 auto; border: 1px solid #FFD700; }
+        #info { position: absolute; top: 10px; left: 10px; color: #FFD700; font-family: Arial, sans-serif; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    <div id="info">Arrow keys: ← → move, ↑ jump. Conquer Mars—reach the Habitat! (Improved collisions)</div>
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Physics tuned to Mars: Lower gravity for epic jumps, like Starship hops
+        const GRAVITY = 0.2; // Mars-like, ~38% Earth gravity for floaty realism
+        const FRICTION = 0.85; // Dusty surface grip
+        const AIR_RESISTANCE = 0.99; // Thin atmosphere, minimal drag
+        const DUST_DEVIL_FORCE = 2; // Random wind pushes for dynamic chaos
+        
+        // Player: Cybertruck prototype on Mars, starting higher to demo fall
+        let player = {
+            x: 50,
+            y: 400, // Higher start to visibly drop and land, confirming physics
+            width: 40,
+            height: 25,
+            vx: 0,
+            vy: 0,
+            onGround: false,
+            color: '#C0C0C0' // Cybertruck silver
+        };
+        
+        // Platforms: Craters and ridges, like Valles Marineris terrain
+        const platforms = [
+            { x: 0, y: 550, width: 800, height: 50, color: '#A0522D' }, // Martian soil base
+            { x: 150, y: 450, width: 200, height: 20, color: '#CD853F' },
+            { x: 350, y: 350, width: 250, height: 20, color: '#CD853F' },
+            { x: 550, y: 250, width: 180, height: 20, color: '#CD853F' },
+            { x: 700, y: 150, width: 100, height: 20, color: '#CD853F' } // Final leap to habitat
+        ];
+        
+        // Dynamic obstacles: Tumbling boulders and dust devils
+        let obstacles = [
+            { x: 250, y: 100, width: 30, height: 30, vx: 0, vy: 0, color: '#8B4513', dynamic: true }, // Boulder
+            { x: 450, y: 50, width: 40, height: 40, vx: 1.5, vy: 0, color: '#8B4513', dynamic: true }, // Rolling rock
+            { x: 600, y: 200, width: 50, height: 50, vx: -1, vy: 0, color: '#DEB887', dynamic: true, isDust: true } // Dust devil (pushes player)
+        ];
+        
+        // Keyboard controls: Autopilot-inspired
+        let keys = {};
+        window.addEventListener('keydown', (e) => keys[e.key] = true);
+        window.addEventListener('keyup', (e) => keys[e.key] = false);
+        
+        // Collision detection: Precise AABB check
+        function checkCollision(a, b) {
+            return a.x < b.x + b.width && a.x + a.width > b.x &&
+                   a.y < b.y + b.height && a.y + a.height > b.y;
+        }
+        
+        // Apply physics with strictly separated X/Y movement and precise resolution
+        function applyPhysics(entity, isPlayer = false) {
+            entity.vy += GRAVITY;
+            entity.vx *= isPlayer ? (entity.onGround ? FRICTION : AIR_RESISTANCE) : AIR_RESISTANCE;
+            entity.vy *= AIR_RESISTANCE;
+            
+            // Dust devil effect: Random horizontal push
+            if (entity.isDust) {
+                entity.vx += (Math.random() - 0.5) * DUST_DEVIL_FORCE;
+            }
+            
+            // Horizontal movement and collision resolution
+            let oldX = entity.x;
+            entity.x += entity.vx;
+            platforms.forEach(platform => {
+                if (checkCollision(entity, platform)) {
+                    if (entity.vx > 0) { // Moving right, hit left side
+                        entity.x = platform.x - entity.width;
+                    } else if (entity.vx < 0) { // Moving left, hit right side
+                        entity.x = platform.x + platform.width;
+                    }
+                    entity.vx = 0;
+                }
+            });
+            
+            // Vertical movement and collision resolution
+            let oldY = entity.y;
+            entity.y += entity.vy;
+            let onGround = false;
+            platforms.forEach(platform => {
+                if (checkCollision(entity, platform)) {
+                    if (entity.vy > 0) { // Falling down, land on top
+                        entity.y = platform.y - entity.height;
+                        entity.vy = -entity.vy * 0.4; // Bouncy regolith
+                        onGround = true;
+                    } else if (entity.vy < 0) { // Jumping up, hit bottom
+                        entity.y = platform.y + platform.height;
+                        entity.vy = 0;
+                    }
+                }
+            });
+            
+            // Obstacle interactions: Elastic collisions with position adjustment
+            if (entity.dynamic) {
+                obstacles.forEach(other => {
+                    if (entity !== other && checkCollision(entity, other)) {
+                        // Determine collision side and adjust positions
+                        let dx = (entity.x + entity.width / 2) - (other.x + other.width / 2);
+                        let dy = (entity.y + entity.height / 2) - (other.y + other.height / 2);
+                        let width = (entity.width + other.width) / 2;
+                        let height = (entity.height + other.height) / 2;
+                        let crossWidth = width * dy;
+                        let crossHeight = height * dx;
+                        if (Math.abs(dx) <= width && Math.abs(dy) <= height) {
+                            if (crossWidth > crossHeight) {
+                                if (crossWidth > -crossHeight) {
+                                    // Bottom collision
+                                    entity.y = other.y + other.height;
+                                    other.y = entity.y - entity.height;
+                                } else {
+                                    // Top collision
+                                    entity.y = other.y - entity.height;
+                                    other.y = entity.y + entity.height;
+                                }
+                            } else {
+                                if (crossWidth > -crossHeight) {
+                                    // Right collision
+                                    entity.x = other.x + other.width;
+                                    other.x = entity.x - entity.width;
+                                } else {
+                                    // Left collision
+                                    entity.x = other.x - entity.width;
+                                    other.x = entity.x + entity.width;
+                                }
+                            }
+                        }
+                        // Momentum exchange
+                        let tempVx = entity.vx; entity.vx = other.vx; other.vx = tempVx;
+                        let tempVy = entity.vy; entity.vy = other.vy; other.vy = tempVy;
+                        if (other.isDust && isPlayer) {
+                            player.vx += (Math.random() - 0.5) * DUST_DEVIL_FORCE * 2;
+                        }
+                    }
+                });
+            }
+            
+            // Player hits obstacle: Game over
+            if (isPlayer && obstacles.some(obs => checkCollision(player, obs))) {
+                alert('Bam! Martian hazard got you. Reload and try a better trajectory.');
+                location.reload();
+            }
+            
+            // Boundaries: Clamp for player, wrap for obstacles
+            if (entity.y > canvas.height) {
+                if (isPlayer) {
+                    alert('Plummeted into a crater! Game over. Mars isn\'t forgiving.');
+                    location.reload();
+                } else {
+                    entity.y = -entity.height;
+                    entity.vy = 0;
+                    entity.x = Math.random() * canvas.width; // Respawn randomly
+                }
+            }
+            if (isPlayer) {
+                if (entity.x < 0) entity.x = 0;
+                if (entity.x > canvas.width - entity.width) entity.x = canvas.width - entity.width;
+            } else {
+                if (entity.x + entity.width < 0) entity.x = canvas.width;
+                if (entity.x > canvas.width) entity.x = -entity.width;
+            }
+            
+            if (isPlayer) player.onGround = onGround;
+        }
+        
+        // Game loop: Real-time rendering, 60 FPS goal
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw platforms
+            platforms.forEach(p => {
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, p.width, p.height);
+            });
+            
+            // Update/draw obstacles
+            obstacles.forEach(obs => {
+                applyPhysics(obs);
+                ctx.fillStyle = obs.color;
+                if (obs.isDust) {
+                    ctx.globalAlpha = 0.6; // Translucent swirl
+                }
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                ctx.globalAlpha = 1;
+            });
+            
+            // Player input: Boosters engage
+            if (keys['ArrowLeft']) player.vx = -6; // Faster on Mars
+            if (keys['ArrowRight']) player.vx = 6;
+            if (keys['ArrowUp'] && player.onGround) {
+                player.vy = -12; // Higher jumps in low gravity
+            }
+            
+            applyPhysics(player, true);
+            
+            // Draw player as Cybertruck
+            ctx.fillStyle = player.color;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            ctx.fillStyle = '#000';
+            ctx.fillRect(player.x + 5, player.y + player.height - 5, 10, 5); // Left wheel
+            ctx.fillRect(player.x + player.width - 15, player.y + player.height - 5, 10, 5); // Right wheel
+            
+            // Victory
+            if (player.x > canvas.width - player.width) {
+                alert('Touchdown! You\'ve colonized the level. Next stop: Actual Mars.');
+                location.reload();
+            }
+            
+            requestAnimationFrame(gameLoop);
+        }
+        
+        gameLoop();
+    </script>
+</body>
+</html>
